@@ -1,6 +1,7 @@
 # Target: virtual arm64 machine (qemu virt), booted directly by qemu with
 # tools/run-vm.sh. Sourced by image/build.sh.
 
+TARGET_BOOT=qemu
 TARGET_PACKAGES=(linux-image-arm64)
 # Kernel packages from postmarketOS/Alpine: none, Debian's kernel is used.
 TARGET_APKS=()

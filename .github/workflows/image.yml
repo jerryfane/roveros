@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [sweet, surya, davinci, tucana]
+        target: [sweet, surya, davinci, tucana, alioth]
     env:
       ROVER_TARGET: ${{ matrix.target }}
     steps:
@@ -57,5 +57,6 @@ jobs:
           path: |
             out-${{ matrix.target }}/rover.img.zst
             out-${{ matrix.target }}/u-boot-*.img
+            out-${{ matrix.target }}/boot.img
             out-${{ matrix.target }}/SHA256SUMS
           retention-days: 14

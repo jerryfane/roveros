@@ -11,7 +11,7 @@
   <a href="#status">Status: building in public</a> ·
   <a href="docs/DESIGN.md">Design</a> ·
   <a href="#build-it">Build it</a> ·
-  <a href="docs/FLASHING-SM7150.md">Flash a phone</a> ·
+  <a href="#hardware">Flash a phone</a> ·
   <a href="LICENSE">Apache-2.0</a>
 </p>
 
@@ -89,9 +89,9 @@ The full plan, open questions and every decision are in
 ## Hardware
 
 RoverOS runs on phones whose [postmarketOS](https://wiki.postmarketos.org/wiki/Devices)
-port has mobile data, Wi-Fi, Bluetooth, USB host and GPU working. Today that
-means the Xiaomi phones built on the Snapdragon 730/732G (SM7150), which share
-one kernel:
+port has Wi-Fi, Bluetooth, USB host and GPU working. Today that means the
+Xiaomi phones built on the Snapdragon 730/732G (SM7150), which share one
+kernel ([flashing guide](docs/FLASHING-SM7150.md)):
 
 | Phone | Target | Model |
 |---|---|---|
@@ -99,6 +99,14 @@ one kernel:
 | POCO X3 NFC | `surya` | M2007J20CG, M2007J20CI |
 | Mi 9T / Redmi K20 | `davinci` | M1903F10G, M1903F10A, M1903F10C |
 | Mi Note 10 / Mi CC9 Pro | `tucana` | M1910F4G, M1910F4E |
+
+and the POCO F3 (Snapdragon 870), on a kernel RoverOS builds itself from the
+community port ([`kernel/alioth/`](kernel/alioth); [flashing
+guide](docs/FLASHING-ALIOTH.md)). Its mobile data does not work yet.
+
+| Phone | Target | Model |
+|---|---|---|
+| POCO F3 | `alioth` | M2012K11AG |
 
 Check the model inside the phone, not the box: the Redmi Note 10 Pro 5G and
 the POCO X3 Pro look alike and will not work. None of these has booted
@@ -124,7 +132,7 @@ ROVER_TARGET=surya tools/build.sh out-surya
 tools/check-phone-image.sh out-surya surya
 ```
 
-Then follow [docs/FLASHING-SM7150.md](docs/FLASHING-SM7150.md). It erases the
+Then follow the phone's flashing guide (see [Hardware](#hardware)). It erases the
 phone. `tools/add-ssh-key.sh` lets your key in before flashing; afterwards the
 phone shows up as a network adapter on its USB cable, and you can
 `ssh rover@172.16.42.1`.
@@ -147,11 +155,12 @@ ssh -p 2222 rover@127.0.0.1
 
 ```
 image/          what goes into the image
-  targets/      one file per device (vm, sweet, surya, davinci, tucana; common/ is shared)
+  targets/      one file per device (vm, sweet, surya, davinci, tucana, alioth; common/ is shared)
   overlay/      files copied into the root: services, firewall, kiosk, boot hooks
   packages      Debian packages
-tools/          build, boot-test, run the VM, check a phone image
-docs/           design, flashing guide, the Dot UI reference
+kernel/         kernels RoverOS builds itself (tools/build-kernel.sh)
+tools/          build, boot-test, run the VM, check a phone image, build a kernel
+docs/           design, flashing guides, the Dot UI reference
 ```
 
 ## A word on safety

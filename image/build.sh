@@ -1,6 +1,8 @@
 #!/bin/bash
 # Builds a RoverOS disk image for one target: a GPT disk with an EFI partition
-# (phone targets), a read-only root partition and a data partition.
+# (U-Boot phone targets), a read-only root partition and a data partition,
+# plus the target's boot files (U-Boot images, an Android boot image, or the
+# kernel qemu loads).
 #
 # Runs as root inside a Debian trixie container (tools/build.sh starts it).
 # On a non-arm64 host, arm64 programs run through qemu-user, registered in a
@@ -35,7 +37,7 @@ if [ "${1:-}" = --rootfs ]; then
   packages=$( (grep -v '^\s*#' "$here/packages" | awk 'NF {print $1}'; printf '%s\n' "${TARGET_PACKAGES[@]}") | paste -sd,)
   export ROVER_IMAGE_DIR=$here ROVER_WORK=$work ROVER_STATE_PATHS="${STATE_PATHS[*]}" \
     ROVER_TARGET=$target ROVER_SCALE=$TARGET_SCALE ROVER_CMDLINE=$TARGET_CMDLINE \
-    ROVER_DTBS="${TARGET_DTBS[*]:-}" ROVER_RENDERER="${TARGET_RENDERER:-}"
+    ROVER_DTBS="${TARGET_DTBS[*]:-}" ROVER_RENDERER="${TARGET_RENDERER:-}" ROVER_BOOT=$TARGET_BOOT
   exec setpriv --reuid=builder --regid=builder --init-groups \
     mmdebstrap --mode=unshare --variant=essential --arch=arm64 \
       --include="$packages" \
@@ -50,13 +52,13 @@ out=$(realpath -m "${1:?usage: image/build.sh OUTDIR}")
 mkdir -p "$out"
 work="$out/.work"
 rm -rf "$work"
-mkdir -p "$work/apks"
+mkdir -p "$work/apks" "$work/archives"
 
 # mkfs.ext4 -d reads the tarballs through libarchive, which needs UTF-8 to
 # read some file names.
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 tools=(mmdebstrap uidmap e2fsprogs libarchive13t64 curl ca-certificates zstd
-  arch-test python3-minimal dosfstools mtools)
+  arch-test python3-minimal dosfstools mtools mkbootimg)
 [ "$(uname -m)" = aarch64 ] || tools+=(qemu-user-static)
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends "${tools[@]}" >/dev/null
@@ -75,6 +77,14 @@ for spec in "${TARGET_APKS[@]}"; do
   i=$((i + 1))
   fetch "$url" "$sum" "$(printf '%s/apks/%02d-%s' "$work" $i "${url##*/}")"
 done
+i=0
+for spec in ${TARGET_ARCHIVES[@]+"${TARGET_ARCHIVES[@]}"}; do
+  read -r url sum paths <<<"$spec"
+  i=$((i + 1))
+  file=$(printf '%s/archives/%02d.tar.gz' "$work" $i)
+  fetch "$url" "$sum" "$file"
+  echo "$paths" >"$file.paths"
+done
 
 # mmdebstrap runs unprivileged in its own user namespace, mapped to these ids.
 id builder >/dev/null 2>&1 || useradd -m builder
@@ -83,7 +93,7 @@ echo builder:100000:65536 >/etc/subgid
 # mmdebstrap's hooks run as root of its namespace, which is uid 100000 here.
 chown builder: "$work"
 chmod 1777 "$work"
-chmod -R a+rX "$work/herdrup.deb" "$work/apks"
+chmod -R a+rX "$work/herdrup.deb" "$work/apks" "$work/archives"
 
 unshare --user --map-users=0:0:1000000 --map-groups=0:0:1000000 \
   --mount --propagation private -- "$0" --rootfs "$work"
@@ -121,19 +131,33 @@ dd if="$work/root.ext4" of="$img" bs=1M seek=$start conv=notrunc,sparse status=n
 dd if="$work/data.ext4" of="$img" bs=1M seek=$((start + root_mb)) conv=notrunc,sparse status=none
 
 files=(rover.img)
-if [ "$esp_mb" -gt 0 ]; then
-  # One U-Boot per display panel variant; the flashing guide says which.
-  for spec in "${TARGET_UBOOTS[@]}"; do
-    read -r panel url sum <<<"$spec"
-    fetch "$url" "$sum" "$out/u-boot-$panel.img"
-    files+=("u-boot-$panel.img")
-  done
-else
-  # qemu boots the kernel directly (tools/run-vm.sh).
-  cp "$work/boot/vmlinuz" "$work/boot/initrd.img" "$out/"
-  echo "$TARGET_CMDLINE" >"$out/cmdline.txt"
-  files+=(vmlinuz initrd.img cmdline.txt)
-fi
+case "$TARGET_BOOT" in
+  efi)
+    # One U-Boot per display panel variant; the flashing guide says which.
+    for spec in "${TARGET_UBOOTS[@]}"; do
+      read -r panel url sum <<<"$spec"
+      fetch "$url" "$sum" "$out/u-boot-$panel.img"
+      files+=("u-boot-$panel.img")
+    done
+    ;;
+  android)
+    # The stock bootloader's format: header version 0, the device tree
+    # appended to the compressed kernel, the community port's load addresses.
+    cat "$work/boot/vmlinuz" "$work/boot/dtbs/${TARGET_DTBS[0]}" >"$work/kernel-dtb"
+    mkbootimg --header_version 0 --kernel "$work/kernel-dtb" --ramdisk "$work/boot/initrd.img" \
+      --cmdline "$TARGET_CMDLINE" --pagesize 4096 --base 0x00000000 --kernel_offset 0x00008000 \
+      --ramdisk_offset 0x01000000 --second_offset 0x00f00000 --tags_offset 0x00000100 \
+      -o "$out/boot.img"
+    files+=(boot.img)
+    ;;
+  qemu)
+    # qemu boots the kernel directly (tools/run-vm.sh).
+    cp "$work/boot/vmlinuz" "$work/boot/initrd.img" "$out/"
+    echo "$TARGET_CMDLINE" >"$out/cmdline.txt"
+    files+=(vmlinuz initrd.img cmdline.txt)
+    ;;
+  *) echo "build.sh: unknown TARGET_BOOT $TARGET_BOOT" >&2; exit 1 ;;
+esac
 (cd "$out" && sha256sum "${files[@]}" >SHA256SUMS)
 rm -rf "$work"
 echo "RoverOS $target image: $img (boot ${esp_mb} MiB, root ${root_mb} MiB, data ${DATA_SIZE_MB} MiB, ${TARGET_SECTOR_SIZE}-byte sectors)"
