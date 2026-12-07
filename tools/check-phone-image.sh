@@ -111,7 +111,7 @@ ls ird/main >/dev/null 2>&1 && ird=ird/main || ird=ird
 [ -x "$ird/scripts/init-bottom/rover-data" ] || fail "initramfs lacks rover-data"
 for list in $(debugfs -R "ls -p /usr/share/rover/initramfs-files" root.ext4 2>/dev/null | awk -F/ "\$6 ~ /\\.files\$/ {print \$6}"); do
   debugfs -R "cat /usr/share/rover/initramfs-files/$list" root.ext4 2>/dev/null | while read -r line; do
-    [ -n "$line" ] || continue
+    case $line in ""|"#"*) continue ;; esac
     f=${line#*:}
     [ -e "$ird$f" ] || [ -e "$ird${f#/usr}" ] || fail "initramfs lacks $f"
     echo "early firmware: $f"
