@@ -1,8 +1,8 @@
 #!/bin/bash
 # Checks a phone image's structure without the phone: the partition table at
-# the target's sector size, the EFI partition's boot files, and that the root
-# and the initramfs hold the target's kernel, modules and early firmware.
-# It cannot tell whether the phone boots.
+# the target's sector size, the boot files (the EFI partition's, or the
+# Android boot image), and that the root and the initramfs hold the target's
+# kernel, modules and early firmware. It cannot tell whether the phone boots.
 #
 # Usage: tools/check-phone-image.sh OUTDIR TARGET    (e.g. out-sweet sweet)
 set -euo pipefail
@@ -16,7 +16,7 @@ docker run --rm -v "$repo/image:/image:ro" -v "$out:/out:ro" -e TARGET="$target"
 set -euo pipefail
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-  python3-minimal mtools e2fsprogs initramfs-tools-core zstd cpio >/dev/null
+  python3-minimal mtools e2fsprogs initramfs-tools-core zstd cpio mkbootimg >/dev/null
 . /image/targets/$TARGET.sh
 fail() { echo "check: FAIL: $*" >&2; exit 1; }
 cd /tmp
@@ -44,21 +44,48 @@ cat parts
 part() { awk -v n="$1" "\$1==n {print \$2, \$3}" parts; }
 extract() { read -r off len <<<"$(part "$1")"; [ -n "${off:-}" ] || fail "no $1 partition"
   dd if=/out/rover.img of="$2" bs=1M iflag=skip_bytes,count_bytes skip="$off" count="$len" status=none; }
-extract rover-boot boot.fat
 extract rover-root root.ext4
 part rover-data | grep -q . || fail "no rover-data partition"
 
-export MTOOLS_SKIP_CHECK=1
-for f in EFI/BOOT/BOOTAA64.EFI loader/loader.conf loader/entries/rover.conf vmlinuz initrd.img "${TARGET_DTBS[@]/#/dtbs/}"; do
-  mdir -i boot.fat "::/$f" >/dev/null 2>&1 || fail "EFI partition lacks $f"
-done
-for spec in "${TARGET_UBOOTS[@]}"; do
-  read -r panel _ <<<"$spec"
-  [ -s "/out/u-boot-$panel.img" ] || fail "no u-boot-$panel.img"
-  echo "u-boot: u-boot-$panel.img"
-done
-mtype -i boot.fat ::/loader/entries/rover.conf
-mcopy -i boot.fat ::/initrd.img initrd.img
+case "$TARGET_BOOT" in
+efi)
+  extract rover-boot boot.fat
+  export MTOOLS_SKIP_CHECK=1
+  for f in EFI/BOOT/BOOTAA64.EFI loader/loader.conf loader/entries/rover.conf vmlinuz initrd.img "${TARGET_DTBS[@]/#/dtbs/}"; do
+    mdir -i boot.fat "::/$f" >/dev/null 2>&1 || fail "EFI partition lacks $f"
+  done
+  for spec in "${TARGET_UBOOTS[@]}"; do
+    read -r panel _ <<<"$spec"
+    [ -s "/out/u-boot-$panel.img" ] || fail "no u-boot-$panel.img"
+    echo "u-boot: u-boot-$panel.img"
+  done
+  mtype -i boot.fat ::/loader/entries/rover.conf
+  mcopy -i boot.fat ::/initrd.img initrd.img
+  ;;
+android)
+  # What the stock bootloader reads: header version 0, the command line, the
+  # compressed kernel with the device tree appended.
+  [ -z "$(part rover-boot)" ] || fail "an Android boot target has no EFI partition"
+  unpack_bootimg --boot_img /out/boot.img --out bootimg >bootimg.txt || fail "boot.img does not unpack"
+  cat bootimg.txt
+  grep -qx "boot magic: ANDROID!" bootimg.txt || fail "boot.img is not an Android boot image"
+  grep -qx "boot image header version: 0" bootimg.txt || fail "boot.img header is not version 0"
+  grep -qx "page size: 4096" bootimg.txt || fail "boot.img page size is not 4096"
+  grep -qxF "command line args: $TARGET_CMDLINE" bootimg.txt || fail "boot.img command line is not TARGET_CMDLINE"
+  [ "$(head -c2 bootimg/kernel | od -An -tx1 | tr -d " ")" = 1f8b ] || fail "boot.img kernel is not gzip-compressed"
+  debugfs -R "dump /boot/dtbs/${TARGET_DTBS[0]} dtb" root.ext4 2>/dev/null
+  [ -s dtb ] || fail "root lacks /boot/dtbs/${TARGET_DTBS[0]}"
+  tail -c "$(stat -c %s dtb)" bootimg/kernel | cmp -s - dtb || fail "boot.img kernel does not end with ${TARGET_DTBS[0]}"
+  echo "boot.img: kernel with ${TARGET_DTBS[0]} appended"
+  cp bootimg/ramdisk initrd.img
+  # Without the successful-boot mark the bootloader falls back to slot a.
+  mkdir units && debugfs -R "rdump /etc/systemd/system units" root.ext4 2>/dev/null
+  wanted=$(find units -path "*.wants/qbootctl.service")
+  [ -n "$wanted" ] || fail "qbootctl.service is not enabled"
+  echo "qbootctl.service: enabled ($wanted)"
+  ;;
+*) fail "unknown TARGET_BOOT $TARGET_BOOT" ;;
+esac
 
 kver=$(debugfs -R "ls -p /usr/lib/modules" root.ext4 2>/dev/null | awk -F/ "\$6 !~ /^\\.\\.?\$/ && \$6 != \"\" {print \$6}")
 [ "$(echo "$kver" | wc -l)" = 1 ] && [ -n "$kver" ] || fail "expected one kernel in /usr/lib/modules, got: $kver"

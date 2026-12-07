@@ -309,7 +309,7 @@ research, not from testing.
 
 | Question | Why it matters |
 |---|---|
-| First phone | Bought by the owner on 2026-11-11: Redmi Note 10 Pro, 4G version (codename `sweet`, Snapdragon 732G, 8 GB), refurbished. Its postmarketOS page marks mobile data, Wi-Fi, Bluetooth, USB host and GPU as working; battery is "partial" and suspend is undocumented. Audio and camera do not work. Untested by us |
+| First phone | The Redmi Note 10 Pro bought on 2026-11-11 turned out to be the 5G model (MediaTek) under a 4G label and went back. Its replacement, which arrived on 2026-12-06, is a POCO F3 (codename `alioth`, Snapdragon 870, 12 GB). Xiaomi lets its account unlock it from early January 2027. The community postmarketOS port reports Wi-Fi, Bluetooth, USB and GPU working; mobile data needs services RoverOS does not have yet. Untested by us |
 | Glasses picture and eSIM | Dropped for the first phone (owner, 2026-11-11). It has no video out and no eSIM; a physical SIM is used |
 | Battery | The Rover must stay awake to stay reachable. No published numbers for that on the chosen phone |
 | eSIM with du and e& | Deferred with eSIM. No report found that their profiles install with lpac |
@@ -323,7 +323,7 @@ research, not from testing.
 | LAN route on visited networks | Address ranges of different networks can clash with each other and with the tailnet |
 | Typing | A terminal needs Ctrl, Esc, Tab and arrows on the touch keyboard. A Bluetooth or USB keyboard should also work |
 | SSH into the Rover | Tailscale's own SSH or OpenSSH. Research could not confirm that the packaged Tailscale has a recent SSH security fix |
-| Kernel and security updates | Each phone's kernel comes from the postmarketOS port; how fast fixes arrive, and for how long, depends on that port |
+| Kernel and security updates | Each phone's kernel comes from the postmarketOS port; how fast fixes arrive, and for how long, depends on that port. The POCO F3's kernel is built by RoverOS from the postmarketOS SM8250 tree and the community port's patches, so its updates are RoverOS's to make |
 
 ## Build order
 

@@ -12,19 +12,33 @@ cp -a --no-preserve=ownership "$ROVER_IMAGE_DIR/overlay/." "$root/"
 sed -i "s/^ROVER_SCALE=.*/ROVER_SCALE=$ROVER_SCALE/" "$root/etc/rover/kiosk.env"
 [ -z "$ROVER_RENDERER" ] || echo "WLR_RENDERER=$ROVER_RENDERER" >>"$root/etc/rover/kiosk.env"
 
-# Kernel, modules and firmware from postmarketOS/Alpine packages (phone
+# Kernel, modules and firmware from postmarketOS/Alpine packages, or a kernel
+# RoverOS built (tools/build-kernel.sh) laid out the same way (phone
 # targets). An .apk is concatenated gzip tar streams; the package's metadata
 # files start with a dot. /lib is a symlink to /usr/lib in Debian.
-for apk in "$work"/apks/*.apk; do
+for apk in "$work"/apks/*; do
   [ -e "$apk" ] || continue
   # Metadata (.PKGINFO, .SIGN.*, install scripts) sits at the top level.
   tar -xzf "$apk" -C "$root" --ignore-zeros --keep-directory-symlink \
     --no-same-owner --anchored --exclude='.[A-Za-z]*' --warning=no-unknown-keyword
 done
+# Source archives (TARGET_ARCHIVES): only the listed paths under the top
+# directory.
+for archive in "$work"/archives/*.tar.gz; do
+  [ -e "$archive" ] || continue
+  read -r -a paths <"$archive.paths"
+  tar -xzf "$archive" -C "$root" --strip-components=1 --keep-directory-symlink \
+    --no-same-owner --wildcards "${paths[@]/#/*/}"
+done
 if [ -d "$root/usr/share/mkinitfs/files" ]; then
   install -d "$root/usr/share/rover/initramfs-files"
   mv "$root"/usr/share/mkinitfs/files/*.files "$root/usr/share/rover/initramfs-files/"
   rm -rf "$root/usr/share/mkinitfs"
+fi
+# The target's own list of early firmware, when no package brings one.
+if [ -e "$ROVER_IMAGE_DIR/targets/$ROVER_TARGET.initramfs-files" ]; then
+  install -D -m644 "$ROVER_IMAGE_DIR/targets/$ROVER_TARGET.initramfs-files" \
+    "$root/usr/share/rover/initramfs-files/$ROVER_TARGET.files"
 fi
 
 # HerdrUp Desktop. Its dependencies are in image/packages; dpkg checks them.
@@ -43,8 +57,8 @@ chroot "$root" systemctl enable \
   nftables.service tailscaled.service ssh.service \
   NetworkManager.service ModemManager.service bluetooth.service \
   systemd-timesyncd.service
-# Qualcomm modem services, on phone targets.
-for unit in rmtfs.service tqftpserv.service msm-modem-uim-selection.service; do
+# Qualcomm modem services, and the A/B slot marker, on phone targets.
+for unit in rmtfs.service tqftpserv.service msm-modem-uim-selection.service qbootctl.service; do
   if [ -e "$root/usr/lib/systemd/system/$unit" ]; then
     chroot "$root" systemctl enable "$unit"
   fi
@@ -95,17 +109,18 @@ done
 tar -C "$data" --numeric-owner -cf "$work/data.tar" .
 rm -rf "$data"
 
-# Boot files. The VM's are loaded by qemu; a phone's go on its EFI partition,
-# laid out as postmarketOS does: U-Boot starts EFI/BOOT/BOOTAA64.EFI
-# (systemd-boot), which reads loader/entries/.
+# Boot files. The VM's are loaded by qemu. An Android boot image is made of
+# them by build.sh. On a U-Boot phone they go on its EFI partition, laid out
+# as postmarketOS does: U-Boot starts EFI/BOOT/BOOTAA64.EFI (systemd-boot),
+# which reads loader/entries/.
 boot="$work/boot"
 install -d "$boot"
 cp "$(ls "$root"/boot/vmlinuz-* | sort -V | tail -1)" "$boot/vmlinuz"
 cp "$(ls "$root"/boot/initrd.img-* | sort -V | tail -1)" "$boot/initrd.img"
-if [ -n "$ROVER_DTBS" ]; then
-  for dtb in $ROVER_DTBS; do
-    install -D -m644 "$root/boot/dtbs/$dtb" "$boot/dtbs/$dtb"
-  done
+for dtb in $ROVER_DTBS; do
+  install -D -m644 "$root/boot/dtbs/$dtb" "$boot/dtbs/$dtb"
+done
+if [ "$ROVER_BOOT" = efi ]; then
   install -D -m644 "$root/usr/lib/systemd/boot/efi/systemd-bootaa64.efi" "$boot/EFI/BOOT/BOOTAA64.EFI"
   install -d "$boot/loader/entries"
   printf 'default rover.conf\ntimeout 0\n' >"$boot/loader/loader.conf"

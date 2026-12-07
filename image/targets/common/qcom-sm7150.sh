@@ -12,6 +12,8 @@ PMOS=https://mirror.postmarketos.org/postmarketos/v26.06/aarch64
 ALPINE=https://dl-cdn.alpinelinux.org/alpine/v3.24
 UBOOT=https://github.com/sm7150-mainline/u-boot/releases/download/2025-12-02
 
+TARGET_BOOT=efi
+
 # Debian side of the Qualcomm modem stack (the kernel does pd-mapper itself),
 # and the EFI boot manager.
 TARGET_PACKAGES=(rmtfs tqftpserv qrtr-tools libqmi-utils systemd-boot-efi)
