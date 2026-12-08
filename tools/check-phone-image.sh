@@ -70,13 +70,11 @@ android)
   unpack_bootimg --boot_img /out/boot.img --out bootimg >bootimg.txt || fail "boot.img does not unpack"
   cat bootimg.txt
   grep -qx "boot magic: ANDROID!" bootimg.txt || fail "boot.img is not an Android boot image"
-  declare -A arg
-  set -- "${TARGET_BOOTIMG_ARGS[@]}"
-  while [ $# -ge 2 ]; do arg[${1#--}]=$2; shift 2; done
-  addr() { printf "0x%08x" $((arg[base] + arg[$1])); }
-  for want in "boot image header version: ${arg[header_version]}" "page size: ${arg[pagesize]}" \
-    "kernel load address: $(addr kernel_offset)" "ramdisk load address: $(addr ramdisk_offset)" \
-    "kernel tags load address: $(addr tags_offset)" "command line args: $TARGET_CMDLINE"; do
+  addr() { printf "0x%08x" $((TARGET_BOOTIMG_BASE + $1)); }
+  for want in "boot image header version: $TARGET_BOOTIMG_HEADER" "page size: $TARGET_BOOTIMG_PAGESIZE" \
+    "kernel load address: $(addr "$TARGET_BOOTIMG_KERNEL_OFFSET")" \
+    "ramdisk load address: $(addr "$TARGET_BOOTIMG_RAMDISK_OFFSET")" \
+    "kernel tags load address: $(addr "$TARGET_BOOTIMG_TAGS_OFFSET")" "command line args: $TARGET_CMDLINE"; do
     grep -qxF "$want" bootimg.txt || fail "boot.img header lacks \"$want\""
   done
   [ "$(head -c2 bootimg/kernel | od -An -tx1 | tr -d " ")" = 1f8b ] || fail "boot.img kernel is not gzip-compressed"

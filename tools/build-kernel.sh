@@ -71,19 +71,20 @@ cpus=4
 # fleet-job exits 3 when no slot took the build in time; it then runs here. ROVER_BUILD_LOCAL=1 forces local.
 # A caller who set DOCKER_HOST has already chosen where the container runs.
 if [ -z "${ROVER_BUILD_LOCAL:-}" ] && [ -z "${DOCKER_HOST:-}" ] && command -v fleet-job >/dev/null; then
-  rel=.fleet-kernel-out
-  rm -rf -- "${repo:?}/$rel"
-  trap 'rm -rf -- "${repo:?}/$rel"' EXIT
+  # Each dispatch stages its package in its own directory and removes only that.
+  stage=$(mktemp -d "$repo/.fleet-kernel-out.XXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
   rc=0
-  # A build that fails with status 3 reports 1, so 3 only ever means "no slot".
+  # fleet-job reports a build that itself exits 3 as 1: 3 only ever means "no slot".
   fleet-job run --dir "$repo" --role "${FLEET_JOB_ROLE:-rover}" --name "kernel-$name" --cpu "$cpus" --mem 2 \
-    --needs docker --out "$rel" --wait-max 10m -- \
-    sh -c 'ROVER_BUILD_LOCAL=1 tools/build-kernel.sh "$1" "$2" || { rc=$?; [ "$rc" -ne 3 ] || rc=1; exit "$rc"; }' \
-    sh "$name" "$rel" || rc=$?
+    --needs docker --out "${stage##*/}" --wait-max 10m -- \
+    env ROVER_BUILD_LOCAL=1 tools/build-kernel.sh "$name" "${stage##*/}" || rc=$?
   if [ "$rc" -ne 3 ]; then
-    [ "$rc" -ne 0 ] || mv -- "$repo/$rel"/* "$out"/
+    [ "$rc" -ne 0 ] || mv -- "$stage"/* "$out"/
     exit "$rc"
   fi
+  rm -rf -- "$stage"
+  trap - EXIT
   echo "build-kernel: no batch slot free; building here" >&2
 fi
 # The build tree (several GB) stays in the container and goes with it.

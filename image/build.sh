@@ -145,8 +145,11 @@ case "$TARGET_BOOT" in
     # The stock bootloader's format: the device tree appended to the
     # compressed kernel, the target's header version, page size and offsets.
     cat "$work/boot/vmlinuz" "$work/boot/dtbs/${TARGET_DTBS[0]}" >"$work/kernel-dtb"
-    mkbootimg "${TARGET_BOOTIMG_ARGS[@]}" --kernel "$work/kernel-dtb" \
-      --ramdisk "$work/boot/initrd.img" --cmdline "$TARGET_CMDLINE" -o "$out/boot.img"
+    mkbootimg --header_version "$TARGET_BOOTIMG_HEADER" --pagesize "$TARGET_BOOTIMG_PAGESIZE" \
+      --base "$TARGET_BOOTIMG_BASE" --kernel_offset "$TARGET_BOOTIMG_KERNEL_OFFSET" \
+      --ramdisk_offset "$TARGET_BOOTIMG_RAMDISK_OFFSET" --tags_offset "$TARGET_BOOTIMG_TAGS_OFFSET" \
+      --kernel "$work/kernel-dtb" --ramdisk "$work/boot/initrd.img" --cmdline "$TARGET_CMDLINE" \
+      -o "$out/boot.img"
     files+=(boot.img)
     ;;
   qemu)

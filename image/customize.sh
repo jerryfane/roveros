@@ -23,8 +23,8 @@ for apk in "$work"/apks/*; do
     --no-same-owner --anchored --exclude='.[A-Za-z]*' --warning=no-unknown-keyword
 done
 # Source archives (TARGET_ARCHIVES): only the listed paths under the top
-# directory ("*" stops at "/"), with the modes packages use (0644, 0755)
-# whatever the archive says.
+# directory ("*" stops at "/"). The archive's modes are masked with 022, as
+# for package files: no group or other write access.
 for archive in "$work"/archives/*.tar.gz; do
   [ -e "$archive" ] || continue
   read -r -a paths <"$archive.paths"
