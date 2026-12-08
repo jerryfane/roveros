@@ -63,15 +63,22 @@ efi)
   mcopy -i boot.fat ::/initrd.img initrd.img
   ;;
 android)
-  # What the stock bootloader reads: header version 0, the command line, the
-  # compressed kernel with the device tree appended.
+  # What the stock bootloader reads: the target header version, page size,
+  # load addresses and command line, and the compressed kernel with the
+  # device tree appended.
   [ -z "$(part rover-boot)" ] || fail "an Android boot target has no EFI partition"
   unpack_bootimg --boot_img /out/boot.img --out bootimg >bootimg.txt || fail "boot.img does not unpack"
   cat bootimg.txt
   grep -qx "boot magic: ANDROID!" bootimg.txt || fail "boot.img is not an Android boot image"
-  grep -qx "boot image header version: 0" bootimg.txt || fail "boot.img header is not version 0"
-  grep -qx "page size: 4096" bootimg.txt || fail "boot.img page size is not 4096"
-  grep -qxF "command line args: $TARGET_CMDLINE" bootimg.txt || fail "boot.img command line is not TARGET_CMDLINE"
+  declare -A arg
+  set -- "${TARGET_BOOTIMG_ARGS[@]}"
+  while [ $# -ge 2 ]; do arg[${1#--}]=$2; shift 2; done
+  addr() { printf "0x%08x" $((arg[base] + arg[$1])); }
+  for want in "boot image header version: ${arg[header_version]}" "page size: ${arg[pagesize]}" \
+    "kernel load address: $(addr kernel_offset)" "ramdisk load address: $(addr ramdisk_offset)" \
+    "kernel tags load address: $(addr tags_offset)" "command line args: $TARGET_CMDLINE"; do
+    grep -qxF "$want" bootimg.txt || fail "boot.img header lacks \"$want\""
+  done
   [ "$(head -c2 bootimg/kernel | od -An -tx1 | tr -d " ")" = 1f8b ] || fail "boot.img kernel is not gzip-compressed"
   debugfs -R "dump /boot/dtbs/${TARGET_DTBS[0]} dtb" root.ext4 2>/dev/null
   [ -s dtb ] || fail "root lacks /boot/dtbs/${TARGET_DTBS[0]}"

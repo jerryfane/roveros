@@ -40,6 +40,13 @@ TARGET_ARCHIVES=(
 
 TARGET_DTBS=(qcom/sm8250-xiaomi-alioth.dtb)
 
+# Android boot image as the community port's deviceinfo (Sucharek233/
+# pmaports-alioth 355bc813): header version 0 (the bootloader reads the
+# device tree appended to the kernel), page size and load addresses.
+TARGET_BOOTIMG_ARGS=(--header_version 0 --pagesize 4096 --base 0x00000000
+  --kernel_offset 0x00008000 --ramdisk_offset 0x01000000
+  --second_offset 0x00f00000 --tags_offset 0x00000100)
+
 # 1080x2400 screen; scale 3 lays HerdrUp out at 360 logical px.
 TARGET_SCALE=3
 

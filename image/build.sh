@@ -80,6 +80,7 @@ done
 i=0
 for spec in ${TARGET_ARCHIVES[@]+"${TARGET_ARCHIVES[@]}"}; do
   read -r url sum paths <<<"$spec"
+  [ -n "$paths" ] || { echo "build.sh: TARGET_ARCHIVES entry without a PATH: $url" >&2; exit 1; }
   i=$((i + 1))
   file=$(printf '%s/archives/%02d.tar.gz' "$work" $i)
   fetch "$url" "$sum" "$file"
@@ -141,13 +142,11 @@ case "$TARGET_BOOT" in
     done
     ;;
   android)
-    # The stock bootloader's format: header version 0, the device tree
-    # appended to the compressed kernel, the community port's load addresses.
+    # The stock bootloader's format: the device tree appended to the
+    # compressed kernel, the target's header version, page size and offsets.
     cat "$work/boot/vmlinuz" "$work/boot/dtbs/${TARGET_DTBS[0]}" >"$work/kernel-dtb"
-    mkbootimg --header_version 0 --kernel "$work/kernel-dtb" --ramdisk "$work/boot/initrd.img" \
-      --cmdline "$TARGET_CMDLINE" --pagesize 4096 --base 0x00000000 --kernel_offset 0x00008000 \
-      --ramdisk_offset 0x01000000 --second_offset 0x00f00000 --tags_offset 0x00000100 \
-      -o "$out/boot.img"
+    mkbootimg "${TARGET_BOOTIMG_ARGS[@]}" --kernel "$work/kernel-dtb" \
+      --ramdisk "$work/boot/initrd.img" --cmdline "$TARGET_CMDLINE" -o "$out/boot.img"
     files+=(boot.img)
     ;;
   qemu)

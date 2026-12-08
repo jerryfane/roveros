@@ -23,12 +23,13 @@ for apk in "$work"/apks/*; do
     --no-same-owner --anchored --exclude='.[A-Za-z]*' --warning=no-unknown-keyword
 done
 # Source archives (TARGET_ARCHIVES): only the listed paths under the top
-# directory.
+# directory ("*" stops at "/"), with the modes packages use (0644, 0755)
+# whatever the archive says.
 for archive in "$work"/archives/*.tar.gz; do
   [ -e "$archive" ] || continue
   read -r -a paths <"$archive.paths"
-  tar -xzf "$archive" -C "$root" --strip-components=1 --keep-directory-symlink \
-    --no-same-owner --wildcards "${paths[@]/#/*/}"
+  (umask 022 && tar -xzf "$archive" -C "$root" --strip-components=1 --keep-directory-symlink \
+    --no-same-owner --no-same-permissions --no-wildcards-match-slash --wildcards "${paths[@]/#/*/}")
 done
 if [ -d "$root/usr/share/mkinitfs/files" ]; then
   install -d "$root/usr/share/rover/initramfs-files"

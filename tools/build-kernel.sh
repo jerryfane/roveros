@@ -40,7 +40,7 @@ if [ "${1:-}" = --inside ]; then
   echo "build-kernel: config changes from olddefconfig:"
   diff <(grep -vE '^CONFIG_(CC_|CLANG_|LD_|AS_|RUSTC_|TOOLS_SUPPORT_|PAHOLE_)' "/repo/kernel/$name/config") \
     <(grep -vE '^CONFIG_(CC_|CLANG_|LD_|AS_|RUSTC_|TOOLS_SUPPORT_|PAHOLE_)' .config) || true
-  nice -n 10 make -j4 Image.gz modules dtbs
+  nice -n 10 make -j"$ROVER_KERNEL_CPUS" Image.gz modules dtbs
   kver=$(make -s kernelrelease)
 
   pkg=/build/pkg
@@ -64,23 +64,28 @@ name=${1:?usage: tools/build-kernel.sh NAME OUTDIR}
 out=$(realpath -m "${2:?usage: tools/build-kernel.sh NAME OUTDIR}")
 [ -f "$repo/kernel/$name/kernel.conf" ] || { echo "build-kernel: no kernel/$name/kernel.conf" >&2; exit 1; }
 mkdir -p "$out"
+# The build host is shared, and a full-width build stalls it.
+cpus=4
 # Off this host when a batch slot can take it (fleet-job, machine AGENTS.md "Heavy jobs"): the repo's
 # git-visible files go to the slot, the build runs there in the same container, and the package comes back.
 # fleet-job exits 3 when no slot took the build in time; it then runs here. ROVER_BUILD_LOCAL=1 forces local.
+# A caller who set DOCKER_HOST has already chosen where the container runs.
 if [ -z "${ROVER_BUILD_LOCAL:-}" ] && [ -z "${DOCKER_HOST:-}" ] && command -v fleet-job >/dev/null; then
   rel=.fleet-kernel-out
   rm -rf -- "${repo:?}/$rel"
+  trap 'rm -rf -- "${repo:?}/$rel"' EXIT
   rc=0
-  fleet-job run --dir "$repo" --role "${FLEET_JOB_ROLE:-rover}" --name "kernel-$name" --cpu 4 --mem 2 --needs docker --out "$rel" \
-    --wait-max 10m -- env ROVER_BUILD_LOCAL=1 tools/build-kernel.sh "$name" "$rel" || rc=$?
+  # A build that fails with status 3 reports 1, so 3 only ever means "no slot".
+  fleet-job run --dir "$repo" --role "${FLEET_JOB_ROLE:-rover}" --name "kernel-$name" --cpu "$cpus" --mem 2 \
+    --needs docker --out "$rel" --wait-max 10m -- \
+    sh -c 'ROVER_BUILD_LOCAL=1 tools/build-kernel.sh "$1" "$2" || { rc=$?; [ "$rc" -ne 3 ] || rc=1; exit "$rc"; }' \
+    sh "$name" "$rel" || rc=$?
   if [ "$rc" -ne 3 ]; then
-    if [ "$rc" -eq 0 ]; then mv -- "$repo/$rel"/* "$out"/; fi
-    rm -rf -- "${repo:?}/$rel"
+    [ "$rc" -ne 0 ] || mv -- "$repo/$rel"/* "$out"/
     exit "$rc"
   fi
   echo "build-kernel: no batch slot free; building here" >&2
 fi
 # The build tree (several GB) stays in the container and goes with it.
-# Four CPUs: the build host is shared, and a full-width build stalls it.
-docker run --rm --cpus 4 -v "$repo:/repo:ro" -v "$out:/out" debian:trixie \
+docker run --rm --cpus "$cpus" -e ROVER_KERNEL_CPUS="$cpus" -v "$repo:/repo:ro" -v "$out:/out" debian:trixie \
   /repo/tools/build-kernel.sh --inside "$name"
